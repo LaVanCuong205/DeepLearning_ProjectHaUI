@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Datasets & large raw files (keep .gitkeep)
+data/raw/*
+!data/raw/.gitkeep
+data/processed/*
+!data/processed/.gitkeep
+
+# Training artifacts (keep best_model.pt ~11MB for ready-to-run Demo)
+outputs/checkpoints/*.pt
+outputs/checkpoints/*.pth
+!outputs/checkpoints/best_model.pt
+outputs/predictions/*.mp4
+
+# Environment & IDE
+.env
+.vscode/
+.idea/
+*.log
+.DS_Store
+Thumbs.db

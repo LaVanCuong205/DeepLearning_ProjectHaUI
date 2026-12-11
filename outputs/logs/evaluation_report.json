@@ -1,0 +1,104 @@
+{
+  "num_samples": 240,
+  "classification": {
+    "accuracy": 0.8125,
+    "macro_precision": 0.71205,
+    "macro_recall": 0.74665,
+    "macro_f1": 0.72408,
+    "confusion_matrix": [
+      [
+        107,
+        6,
+        0,
+        1,
+        0
+      ],
+      [
+        0,
+        17,
+        6,
+        2,
+        4
+      ],
+      [
+        0,
+        6,
+        37,
+        3,
+        9
+      ],
+      [
+        0,
+        1,
+        3,
+        9,
+        1
+      ],
+      [
+        0,
+        1,
+        2,
+        0,
+        25
+      ]
+    ],
+    "per_class": {
+      "STOP": {
+        "precision": 1.0,
+        "recall": 0.9385964912280702,
+        "f1-score": 0.9683257918552036,
+        "support": 114.0
+      },
+      "SLOW_DOWN": {
+        "precision": 0.5483870967741935,
+        "recall": 0.5862068965517241,
+        "f1-score": 0.5666666666666667,
+        "support": 29.0
+      },
+      "GO_STRAIGHT": {
+        "precision": 0.7708333333333334,
+        "recall": 0.6727272727272727,
+        "f1-score": 0.7184466019417476,
+        "support": 55.0
+      },
+      "STEER_LEFT": {
+        "precision": 0.6,
+        "recall": 0.6428571428571429,
+        "f1-score": 0.6206896551724138,
+        "support": 14.0
+      },
+      "STEER_RIGHT": {
+        "precision": 0.6410256410256411,
+        "recall": 0.8928571428571429,
+        "f1-score": 0.746268656716418,
+        "support": 28.0
+      },
+      "accuracy": 0.8125,
+      "macro avg": {
+        "precision": 0.7120492142266336,
+        "recall": 0.7466489892442706,
+        "f1-score": 0.7240794744704899,
+        "support": 240.0
+      },
+      "weighted avg": {
+        "precision": 0.8276990712020955,
+        "recall": 0.8125,
+        "f1-score": 0.8163425594670672,
+        "support": 240.0
+      }
+    }
+  },
+  "regression": {
+    "steering_mae": 0.10795,
+    "steering_rmse": 0.19601,
+    "steering_r2": 0.58049,
+    "throttle_mae": 0.11409,
+    "throttle_rmse": 0.15965,
+    "brake_mae": 0.11738,
+    "brake_rmse": 0.16033
+  },
+  "modality_fusion": {
+    "mean_cnn_gate_weight": 0.4785,
+    "mean_dnn_context_gate_weight": 0.5215
+  }
+}

@@ -1,0 +1,132 @@
+# =============================================================================
+# Cấu hình trung tâm - Dự án Deep Learning (ĐH Công nghiệp Hà Nội - HaUI)
+# Chủ đề: Xử lý hình ảnh để điều khiển ô tô bằng Deep Learning (CNN kết hợp DNN)
+# Dataset: Roboflow Universe - roboflow-gw7yv/self-driving-car (11 classes)
+# =============================================================================
+
+project:
+  name: "HaUI Autonomous Car Control (CNN + DNN)"
+  university: "Trường Đại học Công nghiệp Hà Nội (HaUI)"
+  seed: 42
+  device: "auto" # "auto" | "cuda" | "cpu"
+
+paths:
+  raw_data_dir: "data/raw/self-driving-car"
+  processed_data_dir: "data/processed"
+  sample_data_dir: "data/sample"
+  checkpoint_dir: "outputs/checkpoints"
+  figure_dir: "outputs/figures"
+  log_dir: "outputs/logs"
+  prediction_dir: "outputs/predictions"
+
+roboflow:
+  workspace: "roboflow-gw7yv"
+  project: "self-driving-car"
+  version: 3
+  export_format: "yolov8"
+  url: "https://universe.roboflow.com/roboflow-gw7yv/self-driving-car"
+  # 11 lớp chuẩn của tập dữ liệu Roboflow Self-Driving Car
+  classes:
+    - "biker"
+    - "car"
+    - "pedestrian"
+    - "trafficLight"
+    - "trafficLight-Green"
+    - "trafficLight-GreenLeft"
+    - "trafficLight-Red"
+    - "trafficLight-RedLeft"
+    - "trafficLight-Yellow"
+    - "trafficLight-YellowLeft"
+    - "truck"
+
+synthetic_data:
+  # Số lượng ảnh sinh tự động theo chuẩn định dạng YOLO Roboflow khi ngoại tuyến
+  num_train: 900
+  num_valid: 180
+  num_test: 180
+  image_width: 320
+  image_height: 240
+
+real_multistream:
+  # Thu thập thực tế từ 3 nguồn công khai trên Hugging Face Hub (tổng ~1,560 ảnh thực tế)
+  # 1) BDD100K (USA - UC Berkeley) | 2) KITTI (Germany) | 3) LISA Traffic Lights (USA)
+  max_image_width: 640
+  bdd100k_train: 360
+  bdd100k_valid: 80
+  bdd100k_test: 80
+  kitti_train: 360
+  kitti_valid: 80
+  kitti_test: 80
+  lisa_train: 360
+  lisa_valid: 80
+  lisa_test: 80
+
+preprocessing:
+  image_size: [128, 128] # [height, width] đầu vào nhánh CNN
+  roi_top_ratio: 0.28 # Cắt bỏ phần bầu trời trên cùng khi phân tích làn đường
+  roi_bottom_ratio: 0.96
+  use_clahe: true # Cân bằng sáng thích nghi CLAHE
+  color_space: "RGB" # "RGB" (tối ưu cho Transfer Learning ResNet-18) hoặc "YUV"
+  canny_low: 50
+  canny_high: 150
+  hough_rho: 2
+  hough_theta_deg: 1.0
+  hough_threshold: 25
+  hough_min_line_len: 20
+  hough_max_line_gap: 15
+
+control:
+  # 5 lệnh điều khiển rời rạc (Classification Head)
+  action_names:
+    - "STOP"        # 0: Dừng xe khẩn cấp / đèn đỏ / người đi bộ gần
+    - "SLOW_DOWN"   # 1: Giảm tốc / đèn vàng / xe phía trước gần
+    - "GO_STRAIGHT" # 2: Đi thẳng ổn định
+    - "STEER_LEFT"  # 3: Đánh lái trái / né vật cản phải / đèn xanh rẽ trái
+    - "STEER_RIGHT" # 4: Đánh lái phải / né vật cản trái
+  num_actions: 5
+  # 3 tín hiệu điều khiển liên tục (Regression Head): [steering, throttle, brake]
+  continuous_targets:
+    - "steering"    # [-1.0, +1.0] (-1: trái tối đa, 0: thẳng, +1: phải tối đa)
+    - "throttle"    # [0.0, 1.0]
+    - "brake"       # [0.0, 1.0]
+  # 18 đặc trưng ngữ cảnh giao thông đầu vào nhánh DNN
+  context_feature_dim: 18
+
+model:
+  # Nhánh CNN (Feature Extractor từ ảnh đường đi thực tế)
+  cnn_backbone_type: "resnet18" # "resnet18" (Transfer Learning + Spatial Attention) | "custom_pilotnet"
+  cnn_pretrained: true
+  cnn_freeze_early_layers: true
+  cnn_in_channels: 3
+  cnn_channels: [24, 36, 48, 64, 96]
+  cnn_embedding_dim: 128
+  cnn_dropout: 0.25
+
+  # Nhánh DNN xử lý đặc trưng ngữ cảnh & cảm biến hình ảnh (Context DNN)
+  context_hidden_dims: [64, 64]
+  context_embedding_dim: 64
+  context_dropout: 0.15
+
+  # Khối DNN hợp nhất & ra quyết định điều khiển (Fusion & Decision DNN)
+  fusion_hidden_dims: [192, 96, 48]
+  fusion_dropout: 0.25
+
+training:
+  epochs: 20
+  batch_size: 16
+  learning_rate: 0.0008
+  weight_decay: 0.0001
+  grad_clip_norm: 2.0
+  early_stopping_patience: 7
+  num_workers: 0
+  # Trọng số đa nhiệm (Multi-Task Loss)
+  loss_weights:
+    classification: 1.0
+    steering: 2.5
+    throttle: 1.0
+    brake: 1.2
+  augmentation:
+    horizontal_flip_prob: 0.5
+    brightness_jitter: 0.20
+    contrast_jitter: 0.15
+    noise_std: 0.02
