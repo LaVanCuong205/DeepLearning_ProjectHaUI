@@ -1,12 +1,14 @@
-"""CNN Visual Feature Extractor Backbone.
+"""Optimized CNN Visual Feature Extractor Backbone (v2) with Full CBAM Attention.
 
-Hỗ trợ 2 chế độ nhánh CNN:
-1. `resnet18` (Khuyên dùng cho ảnh thực tế đa luồng BDD100K/KITTI/LISA):
-   Transfer Learning từ ResNet-18 (ImageNet) kết hợp khối Spatial Attention (CBAM)
-   và Dual Global Pooling (Avg + Max) — nhận diện cực tốt làn đường, xe cộ, người đi bộ
-   và đèn tín hiệu trong điều kiện thực tế (ngày/đêm/mưa/bóng râm).
-2. `custom_pilotnet`:
-   Kiến trúc 5 tầng Residual Conv gọn nhẹ lấy cảm hứng từ NVIDIA PilotNet + Spatial Attention.
+Hỗ trợ 3 chế độ nhánh CNN:
+1. `mobilenet_v3_small` (Mặc định tối ưu v2 cho cả Ảnh & Video thời gian thực):
+   Transfer Learning MobileNetV3-Small (ImageNet) tích hợp sẵn Squeeze-and-Excitation
+   + khối Full CBAM (Channel Attention + Spatial Attention) và Dual Global Pooling.
+   Tốc độ xử lý nhanh gấp 3–4 lần ResNet-18, chống overfitting tốt hơn trên dữ liệu thực tế.
+2. `resnet18`:
+   Transfer Learning ResNet-18 (`layer3`) + Full CBAM Attention.
+3. `custom_pilotnet`:
+   Kiến trúc 5 tầng Residual Conv gọn nhẹ + Full CBAM Attention.
 """
 
 from __future__ import annotations
@@ -21,8 +23,28 @@ import torchvision.models as tv_models
 logger = logging.getLogger("haui_autodrive")
 
 
+class ChannelAttention(nn.Module):
+    """CBAM Channel Attention highlighting task-relevant semantic channels."""
+
+    def __init__(self, channels: int, reduction: int = 8) -> None:
+        super().__init__()
+        mid = max(8, channels // reduction)
+        self.mlp = nn.Sequential(
+            nn.Linear(channels, mid, bias=False),
+            nn.SiLU(inplace=True),
+            nn.Linear(mid, channels, bias=False),
+        )
+        self.sigmoid = nn.Sigmoid()
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        avg_v = torch.mean(x, dim=(2, 3))
+        max_v = torch.amax(x, dim=(2, 3))
+        w = self.sigmoid(self.mlp(avg_v) + self.mlp(max_v)).unsqueeze(-1).unsqueeze(-1)
+        return x * w
+
+
 class SpatialAttention(nn.Module):
-    """CBAM-style Spatial Attention focusing on salient road/traffic regions."""
+    """CBAM Spatial Attention focusing on salient road/traffic regions."""
 
     def __init__(self, kernel_size: int = 7) -> None:
         super().__init__()
@@ -37,8 +59,22 @@ class SpatialAttention(nn.Module):
         return x * attn
 
 
+class CBAMBlock(nn.Module):
+    """Full Convolutional Block Attention Module (Channel + Spatial Attention)."""
+
+    def __init__(self, channels: int, reduction: int = 8, kernel_size: int = 7) -> None:
+        super().__init__()
+        self.channel_attn = ChannelAttention(channels, reduction=reduction)
+        self.spatial_attn = SpatialAttention(kernel_size=kernel_size)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        x = self.channel_attn(x)
+        x = self.spatial_attn(x)
+        return x
+
+
 class ResidualConvStage(nn.Module):
-    """Strided Conv + Residual refinement block with BatchNorm and ReLU."""
+    """Strided Conv + Residual refinement block with BatchNorm and SiLU."""
 
     def __init__(self, in_ch: int, out_ch: int, kernel_size: int = 3, stride: int = 2) -> None:
         super().__init__()
@@ -47,7 +83,7 @@ class ResidualConvStage(nn.Module):
             in_ch, out_ch, kernel_size=kernel_size, stride=stride, padding=padding, bias=False
         )
         self.bn1 = nn.BatchNorm2d(out_ch)
-        self.act = nn.ReLU(inplace=True)
+        self.act = nn.SiLU(inplace=True)
         self.conv2 = nn.Conv2d(out_ch, out_ch, kernel_size=3, stride=1, padding=1, bias=False)
         self.bn2 = nn.BatchNorm2d(out_ch)
 
@@ -67,15 +103,15 @@ class ResidualConvStage(nn.Module):
 
 
 class CNNVisualBackbone(nn.Module):
-    """CNN visual backbone supporting pretrained ResNet-18 or custom PilotNet-Residual."""
+    """Optimized CNN visual backbone supporting MobileNetV3-Small, ResNet-18, or PilotNet."""
 
     def __init__(
         self,
         in_channels: int = 3,
         channels: Sequence[int] = (24, 36, 48, 64, 96),
         embedding_dim: int = 128,
-        dropout: float = 0.2,
-        backbone_type: str = "resnet18",
+        dropout: float = 0.25,
+        backbone_type: str = "mobilenet_v3_small",
         pretrained: bool = True,
         freeze_early_layers: bool = True,
     ) -> None:
@@ -84,7 +120,39 @@ class CNNVisualBackbone(nn.Module):
         self.freeze_early_layers = freeze_early_layers
         self.frozen_stem: nn.Module | None = None
 
-        if self.backbone_type == "resnet18" and in_channels == 3:
+        if self.backbone_type == "mobilenet_v3_small" and in_channels == 3:
+            weights = tv_models.MobileNet_V3_Small_Weights.DEFAULT if pretrained else None
+            try:
+                base = tv_models.mobilenet_v3_small(weights=weights)
+            except Exception as exc:
+                logger.warning("Không tải được trọng số ImageNet MobileNetV3-Small (%s), khởi tạo ngẫu nhiên.", exc)
+                base = tv_models.mobilenet_v3_small(weights=None)
+
+            # MobileNetV3-Small features has 13 blocks (0..12); final channels = 576, 4x4 on 128x128
+            # Using blocks 0..11 gives 96 channels at 4x4 or blocks 0..8 gives 48 channels at 8x8.
+            # Using blocks 0..12 (576 channels) with 1x1 compression to 192 gives strong semantics & fast FPS!
+            feat_list = list(base.features.children())
+            if freeze_early_layers:
+                # Freeze generic low-level blocks (0..6); fine-tune semantic blocks (7..12)
+                self.frozen_stem = nn.Sequential(*feat_list[:7])
+                for p in self.frozen_stem.parameters():
+                    p.requires_grad = False
+                self.features = nn.Sequential(
+                    *feat_list[7:],
+                    nn.Conv2d(576, 192, kernel_size=1, bias=False),
+                    nn.BatchNorm2d(192),
+                    nn.SiLU(inplace=True),
+                )
+            else:
+                self.features = nn.Sequential(
+                    *feat_list,
+                    nn.Conv2d(576, 192, kernel_size=1, bias=False),
+                    nn.BatchNorm2d(192),
+                    nn.SiLU(inplace=True),
+                )
+            feat_ch = 192
+
+        elif self.backbone_type == "resnet18" and in_channels == 3:
             weights = tv_models.ResNet18_Weights.DEFAULT if pretrained else None
             try:
                 base = tv_models.resnet18(weights=weights)
@@ -92,8 +160,6 @@ class CNNVisualBackbone(nn.Module):
                 logger.warning("Không tải được trọng số ImageNet ResNet-18 (%s), khởi tạo ngẫu nhiên.", exc)
                 base = tv_models.resnet18(weights=None)
 
-            # Split early frozen layers (conv1..layer2) from trainable semantic layer3
-            # so frozen layers run under torch.no_grad() (reduces overfitting & saves RAM on real datasets)
             if freeze_early_layers:
                 self.frozen_stem = nn.Sequential(
                     base.conv1,
@@ -117,6 +183,7 @@ class CNNVisualBackbone(nn.Module):
                     base.layer3,
                 )
             feat_ch = 256
+
         else:
             if len(channels) < 3:
                 raise ValueError("cnn_channels cần ít nhất 3 tầng tích chập.")
@@ -130,15 +197,15 @@ class CNNVisualBackbone(nn.Module):
             self.features = nn.Sequential(*stages)
             feat_ch = prev_ch
 
-        self.spatial_attention = SpatialAttention(kernel_size=7)
+        self.cbam = CBAMBlock(feat_ch, reduction=8, kernel_size=7)
         self.avg_pool = nn.AdaptiveAvgPool2d((1, 1))
         self.max_pool = nn.AdaptiveMaxPool2d((1, 1))
 
-        # Dual pooling (Avg + Max) preserves both global road layout and peak signals (traffic lights)
+        # Dual pooling (Avg + Max) preserves global road geometry & peak signals (traffic lights)
         self.projection = nn.Sequential(
             nn.Linear(feat_ch * 2, embedding_dim),
-            nn.BatchNorm1d(embedding_dim),
-            nn.ReLU(inplace=True),
+            nn.LayerNorm(embedding_dim),
+            nn.SiLU(inplace=True),
             nn.Dropout(dropout),
         )
         self.out_dim = embedding_dim
@@ -150,7 +217,7 @@ class CNNVisualBackbone(nn.Module):
             with torch.no_grad():
                 x = self.frozen_stem(x)
         fmap = self.features(x)
-        fmap = self.spatial_attention(fmap)
+        fmap = self.cbam(fmap)
         return fmap
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:

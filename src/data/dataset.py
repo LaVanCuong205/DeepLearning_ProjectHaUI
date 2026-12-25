@@ -107,10 +107,11 @@ class AutonomousDrivingDataset(Dataset):
 
         if self.is_train:
             if self.noise_std > 0:
+                clip_lim = 3.0 if self.processor.normalize_mode == "imagenet" else 1.0
                 img_chw = np.clip(
                     img_chw + np.random.normal(0.0, self.noise_std, size=img_chw.shape).astype(np.float32),
-                    -1.0,
-                    1.0,
+                    -clip_lim,
+                    clip_lim,
                 )
             # Light modality dropout (12%) keeps CNN visually active without corrupting
             # small real-world traffic-light cues (e.g., LISA/BDD100K intersections)

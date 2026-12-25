@@ -1,5 +1,15 @@
-"""Inference controller and visual autonomous-driving HUD renderer."""
+"""Inference controller, video/webcam runner, and visual HUD renderer."""
 
-from .controller import AutonomousCarController
+from .controller import (
+    IMAGE_EXTENSIONS,
+    VIDEO_EXTENSIONS,
+    AutonomousCarController,
+    TemporalControlSmoother,
+)
 
-__all__ = ["AutonomousCarController"]
+__all__ = [
+    "AutonomousCarController",
+    "TemporalControlSmoother",
+    "IMAGE_EXTENSIONS",
+    "VIDEO_EXTENSIONS",
+]

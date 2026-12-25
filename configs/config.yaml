@@ -66,7 +66,8 @@ preprocessing:
   roi_top_ratio: 0.28 # Cắt bỏ phần bầu trời trên cùng khi phân tích làn đường
   roi_bottom_ratio: 0.96
   use_clahe: true # Cân bằng sáng thích nghi CLAHE
-  color_space: "RGB" # "RGB" (tối ưu cho Transfer Learning ResNet-18) hoặc "YUV"
+  color_space: "RGB" # "RGB" (tối ưu cho Transfer Learning MobileNetV3/ResNet-18) hoặc "YUV"
+  normalize_mode: "imagenet" # "imagenet" (mean/std chuẩn ImageNet) hoặc "pilotnet" ([-1, 1])
   canny_low: 50
   canny_high: 150
   hough_rho: 2
@@ -93,29 +94,33 @@ control:
   context_feature_dim: 18
 
 model:
-  # Nhánh CNN (Feature Extractor từ ảnh đường đi thực tế)
-  cnn_backbone_type: "resnet18" # "resnet18" (Transfer Learning + Spatial Attention) | "custom_pilotnet"
+  # Nhánh CNN v2 (Transfer Learning MobileNetV3-Small + Full CBAM Channel & Spatial Attention)
+  cnn_backbone_type: "mobilenet_v3_small" # "mobilenet_v3_small" (tối ưu tốc độ video & chống overfit) | "resnet18" | "custom_pilotnet"
   cnn_pretrained: true
   cnn_freeze_early_layers: true
   cnn_in_channels: 3
   cnn_channels: [24, 36, 48, 64, 96]
   cnn_embedding_dim: 128
-  cnn_dropout: 0.25
+  cnn_dropout: 0.35
 
   # Nhánh DNN xử lý đặc trưng ngữ cảnh & cảm biến hình ảnh (Context DNN)
   context_hidden_dims: [64, 64]
   context_embedding_dim: 64
   context_dropout: 0.15
 
-  # Khối DNN hợp nhất & ra quyết định điều khiển (Fusion & Decision DNN)
+  # Khối DNN hợp nhất & ra quyết định điều khiển (Action-Guided Fusion DNN)
   fusion_hidden_dims: [192, 96, 48]
   fusion_dropout: 0.25
 
 training:
-  epochs: 20
+  epochs: 16
   batch_size: 16
-  learning_rate: 0.0008
-  weight_decay: 0.0001
+  learning_rate: 0.0007
+  cnn_lr_scale: 0.30 # Fine-tune mượt mà nhánh CNN tiền huấn luyện
+  dnn_lr_scale: 1.40 # Học nhanh ổn định cho nhánh Context DNN & Fusion DNN
+  weight_decay: 0.0005
+  focal_gamma: 1.0 # Focal CrossEntropy cân bằng giữa độ ổn định và các ca khó
+  label_smoothing: 0.05
   grad_clip_norm: 2.0
   early_stopping_patience: 7
   num_workers: 0
@@ -125,6 +130,13 @@ training:
     steering: 2.5
     throttle: 1.0
     brake: 1.2
+    gate_balance: 0.35
+
+video:
+  # Cấu hình xử lý luồng Video / Webcam thời gian thực
+  ema_alpha: 0.35 # Hệ số làm mượt theo thời gian (0..1; nhỏ = mượt hơn)
+  max_output_width: 720
+  default_fps: 20.0
   augmentation:
     horizontal_flip_prob: 0.5
     brightness_jitter: 0.20

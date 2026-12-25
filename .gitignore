@@ -30,3 +30,4 @@ outputs/predictions/*.mp4
 *.log
 .DS_Store
 Thumbs.db
+~$*

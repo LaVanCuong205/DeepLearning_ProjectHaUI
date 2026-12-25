@@ -49,7 +49,8 @@ class RoadImageProcessor:
         self.roi_top_ratio = float(prep_cfg.get("roi_top_ratio", 0.28))
         self.roi_bottom_ratio = float(prep_cfg.get("roi_bottom_ratio", 0.96))
         self.use_clahe = bool(prep_cfg.get("use_clahe", True))
-        self.color_space = str(prep_cfg.get("color_space", "YUV")).upper()
+        self.color_space = str(prep_cfg.get("color_space", "RGB")).upper()
+        self.normalize_mode = str(prep_cfg.get("normalize_mode", "imagenet")).lower()
         self.canny_low = int(prep_cfg.get("canny_low", 50))
         self.canny_high = int(prep_cfg.get("canny_high", 150))
         self.hough_rho = int(prep_cfg.get("hough_rho", 2))
@@ -77,18 +78,24 @@ class RoadImageProcessor:
         return bgr_image[y1:y2, :]
 
     def preprocess_for_cnn(self, bgr_image: np.ndarray) -> np.ndarray:
-        """Convert BGR road frame to normalized float32 CHW array in [-1, 1] for CNN."""
-        enhanced = self.apply_clahe(bgr_image)
-        roi = self.crop_roi(enhanced)
+        """Convert BGR road frame to normalized float32 CHW array for CNN backbone."""
+        roi = self.crop_roi(bgr_image)
         resized = cv2.resize(
             roi, (self.target_w, self.target_h), interpolation=cv2.INTER_AREA
         )
+        enhanced = self.apply_clahe(resized)
         if self.color_space == "YUV":
-            converted = cv2.cvtColor(resized, cv2.COLOR_BGR2YUV)
+            converted = cv2.cvtColor(enhanced, cv2.COLOR_BGR2YUV)
         else:
-            converted = cv2.cvtColor(resized, cv2.COLOR_BGR2RGB)
+            converted = cv2.cvtColor(enhanced, cv2.COLOR_BGR2RGB)
 
-        arr = converted.astype(np.float32) / 127.5 - 1.0  # [-1, 1]
+        if self.normalize_mode == "imagenet" and self.color_space == "RGB":
+            arr = converted.astype(np.float32) / 255.0
+            mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+            std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+            arr = (arr - mean) / std
+        else:
+            arr = converted.astype(np.float32) / 127.5 - 1.0  # [-1, 1]
         return np.transpose(arr, (2, 0, 1))  # CHW
 
     def extract_lane_and_visual_metrics(

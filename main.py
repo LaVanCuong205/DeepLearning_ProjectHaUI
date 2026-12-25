@@ -54,8 +54,10 @@ def main() -> None:
     parser.add_argument("--local-zip", type=str, default=None, help="File ZIP tải từ Roboflow Universe")
     parser.add_argument("--epochs", type=int, default=None, help="Ghi đè số epochs huấn luyện")
     parser.add_argument("--max-samples", type=int, default=None, help="Giới hạn số ảnh mỗi tập khi prepare")
-    parser.add_argument("--input", type=str, default="data/sample", help="Đường dẫn ảnh đầu vào cho --mode predict")
+    parser.add_argument("--input", type=str, default="data/sample", help="Ảnh, thư mục, Video (.mp4/.avi) hoặc 'webcam' cho --mode predict")
     parser.add_argument("--gradcam", action="store_true", help="Bật hiển thị bản đồ Grad-CAM khi predict")
+    parser.add_argument("--max-frames", type=int, default=None, help="Giới hạn số khung hình khi dự đoán video")
+    parser.add_argument("--stride", type=int, default=1, help="Bước nhảy khung hình khi dự đoán video")
     parser.add_argument("--real-streams", action="store_true", help="Dùng dữ liệu thực tế đa luồng BDD100K+KITTI+LISA trong --mode all")
     parser.add_argument("--synthetic", action="store_true", help="Dùng dữ liệu mô phỏng chuẩn Roboflow trong --mode all")
     args = parser.parse_args()
@@ -92,9 +94,11 @@ def main() -> None:
         _run_script("scripts/evaluate.py", cfg_args)
 
     elif args.mode == "predict":
-        extra = [*cfg_args, "--input", args.input]
+        extra = [*cfg_args, "--input", args.input, "--stride", str(args.stride)]
         if args.gradcam:
             extra.append("--gradcam")
+        if args.max_frames:
+            extra.extend(["--max-frames", str(args.max_frames)])
         _run_script("scripts/predict.py", extra)
 
     elif args.mode == "demo":

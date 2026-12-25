@@ -54,14 +54,31 @@ class HybridTrainer:
         self.criterion = MultiTaskControlLoss(config, class_weights=cw)
 
         t_cfg = config["training"]
-        self.epochs = int(t_cfg.get("epochs", 25))
-        self.lr = float(t_cfg.get("learning_rate", 1e-3))
-        self.weight_decay = float(t_cfg.get("weight_decay", 1e-4))
+        self.epochs = int(t_cfg.get("epochs", 20))
+        self.lr = float(t_cfg.get("learning_rate", 8e-4))
+        self.cnn_lr_scale = float(t_cfg.get("cnn_lr_scale", 0.35))
+        self.dnn_lr_scale = float(t_cfg.get("dnn_lr_scale", 1.5))
+        self.weight_decay = float(t_cfg.get("weight_decay", 2e-4))
         self.grad_clip_norm = float(t_cfg.get("grad_clip_norm", 2.0))
         self.patience = int(t_cfg.get("early_stopping_patience", 7))
 
+        # Differential learning rates: gentle fine-tuning on pretrained CNN, faster learning on DNN heads
+        cnn_params = [
+            p for p in self.model.cnn_backbone.parameters() if p.requires_grad
+        ]
+        dnn_params = [
+            p for p in self.model.context_dnn.parameters() if p.requires_grad
+        ] + [
+            p for p in self.model.fusion_dnn.parameters() if p.requires_grad
+        ]
+        param_groups = []
+        if cnn_params:
+            param_groups.append({"params": cnn_params, "lr": self.lr * self.cnn_lr_scale})
+        if dnn_params:
+            param_groups.append({"params": dnn_params, "lr": self.lr * self.dnn_lr_scale})
+
         self.optimizer = torch.optim.AdamW(
-            self.model.parameters(), lr=self.lr, weight_decay=self.weight_decay
+            param_groups, lr=self.lr, weight_decay=self.weight_decay
         )
         self.scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
             self.optimizer, T_max=max(1, self.epochs), eta_min=self.lr * 0.02

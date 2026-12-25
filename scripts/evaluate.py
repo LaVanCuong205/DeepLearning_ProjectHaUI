@@ -104,7 +104,10 @@ def main() -> None:
 
     _, _, test_loader, _ = create_dataloaders(config, processed_dir)
     ckpt = torch.load(ckpt_path, map_location=device, weights_only=False)
-    model = HybridCNNDNNController(ckpt["config"]).to(device)
+    eval_cfg = dict(ckpt["config"])
+    eval_cfg["model"] = dict(ckpt["config"]["model"])
+    eval_cfg["model"]["cnn_pretrained"] = False
+    model = HybridCNNDNNController(eval_cfg).to(device)
     model.load_state_dict(ckpt["model_state_dict"])
 
     action_names = ckpt["config"]["control"]["action_names"]

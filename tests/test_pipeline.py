@@ -21,7 +21,7 @@ def test_image_processor_shapes_and_ranges() -> None:
     cnn_tensor = processor.preprocess_for_cnn(dummy_bgr)
     assert cnn_tensor.shape == (3, 128, 128)
     assert cnn_tensor.dtype == np.float32
-    assert float(cnn_tensor.min()) >= -1.01 and float(cnn_tensor.max()) <= 1.01
+    assert float(cnn_tensor.min()) >= -3.1 and float(cnn_tensor.max()) <= 3.1
 
     ctx = processor.estimate_context_from_image_only(dummy_bgr)
     assert ctx.shape == (len(CONTEXT_FEATURE_NAMES),)
@@ -121,3 +121,32 @@ def test_hybrid_cnn_dnn_forward_backward_and_gradcam() -> None:
     cam = model.compute_gradcam(images[:1], contexts[:1], output_size=(120, 160))
     assert cam.shape == (120, 160)
     assert float(cam.min()) >= 0.0 and float(cam.max()) <= 1.0
+
+
+def test_temporal_ema_smoother_reduces_jitter() -> None:
+    from src.inference.controller import TemporalControlSmoother
+
+    smoother = TemporalControlSmoother(alpha=0.35)
+    p1 = {
+        "action_id": 2,
+        "action_name": "GO_STRAIGHT",
+        "confidence": 0.9,
+        "probabilities": {
+            "STOP": 0.02,
+            "SLOW_DOWN": 0.03,
+            "GO_STRAIGHT": 0.90,
+            "STEER_LEFT": 0.03,
+            "STEER_RIGHT": 0.02,
+        },
+        "steering": 0.0,
+        "steering_deg": 0.0,
+        "throttle": 0.8,
+        "brake": 0.0,
+    }
+    p2 = dict(p1, steering=0.8, throttle=0.2, brake=0.6)
+    out1 = smoother.update(p1)
+    out2 = smoother.update(p2)
+    assert out1["steering"] == 0.0
+    # Smoothed steering should move gently (0.35 * 0.8 = 0.28), preventing abrupt jump
+    assert 0.25 <= out2["steering"] <= 0.31
+    assert 0.15 <= out2["brake"] <= 0.25
